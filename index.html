@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Food Calorie Calculator</title>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif; background: #f0f2f5; }
+      #root { width: 100vw; height: 100vh; display: flex; align-items: center; justify-content: center; }
+      .container { background: white; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); padding: 32px; max-width: 600px; width: 90%; }
+      h1 { color: #333; margin-bottom: 24px; text-align: center; font-size: 28px; }
+      .info { background: #e8f5e9; border-left: 4px solid #4caf50; padding: 16px; border-radius: 4px; margin-bottom: 24px; color: #2e7d32; }
+      .button { width: 100%; padding: 14px 20px; background: #4caf50; color: white; border: none; border-radius: 6px; font-size: 16px; font-weight: 600; cursor: pointer; transition: all 0.3s; margin-bottom: 12px; }
+      .button:hover { background: #45a049; transform: translateY(-2px); box-shadow: 0 4px 12px rgba(76,175,80,0.3); }
+      .button:active { transform: translateY(0); }
+      #cameraVideo { width: 100%; border-radius: 8px; margin-bottom: 16px; display: none; }
+      #cameraCanvas { display: none; }
+      #capturedImage { width: 100%; border-radius: 8px; margin-bottom: 16px; display: none; }
+      #resultContainer { display: none; background: #f5f5f5; padding: 16px; border-radius: 8px; margin-top: 16px; }
+      .result-item { padding: 12px 0; border-bottom: 1px solid #ddd; }
+      .result-item:last-child { border-bottom: none; }
+      .loading { text-align: center; color: #666; }
+      .spinner { display: inline-block; width: 20px; height: 20px; border: 3px solid #f3f3f3; border-top: 3px solid #4caf50; border-radius: 50%; animation: spin 1s linear infinite; margin-right: 8px; }
+      @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <div class="container">
+        <h1>🍎 Food Calorie Calculator</h1>
+        <div class="info">
+          <strong>Demo Mode:</strong> Take a photo of food to analyze nutritional content.
+        </div>
+        
+        <video id="cameraVideo" playsinline autoplay muted></video>
+        <canvas id="cameraCanvas"></canvas>
+        <img id="capturedImage" alt="Captured food">
+        
+        <div id="initialButtons" style="display: flex; gap: 12px;">
+          <button class="button" id="startCameraBtn" onclick="startCamera()" style="flex: 1;">📷 Start Camera</button>
+          <button class="button" id="uploadImageBtn" onclick="document.getElementById('imageInput').click()" style="flex: 1;">📁 Upload Image</button>
+        </div>
+        <input type="file" id="imageInput" accept="image/*" style="display:none;" onchange="handleImageUpload(event)">
+        <button class="button" id="captureBtn" onclick="capturePhoto()" style="display:none;">📸 Capture Photo</button>
+        <button class="button" id="stopCameraBtn" onclick="stopCamera()" style="display:none;">⏹️ Stop Camera</button>
+        <button class="button" id="analyzBtn" onclick="analyzePhoto()" style="display:none;">🔍 Analyze</button>
+        <button class="button" id="resetBtn" onclick="reset()" style="display:none;">🔄 Reset</button>
+        
+        <div id="resultContainer">
+          <h2 style="color: #333; margin-bottom: 12px;">Analysis Results</h2>
+          <div id="resultContent"></div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      let video, canvas, ctx;
+      let stream = null;
+      let useCamera = true;
+
+      function startCamera() {
+        video = document.getElementById('cameraVideo');
+        canvas = document.getElementById('cameraCanvas');
+        ctx = canvas.getContext('2d');
+        
+        console.log('📷 Starting camera...');
+        console.log('Browser:', navigator.userAgent);
+        
+        // Check if getUserMedia is supported
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          console.warn('⚠️ Camera not supported in this browser');
+          showUploadFallback('Camera not supported in this browser. Please upload an image instead.');
+          return;
+        }
+        
+        navigator.mediaDevices.getUserMedia({ 
+          video: { 
+            facingMode: 'user', 
+            width: { ideal: 1280 }, 
+            height: { ideal: 720 } 
+          },
+          audio: false
+        })
+          .then(s => {
+            stream = s;
+            video.srcObject = stream;
+            console.log('✅ Stream assigned to video');
+            video.onloadedmetadata = () => {
+              console.log('✅ Video metadata loaded');
+              video.play().catch(err => console.error('Play error:', err));
+            };
+            video.style.display = 'block';
+            video.style.width = '100%';
+            video.style.borderRadius = '8px';
+            video.style.marginBottom = '16px';
+            console.log('✅ Camera started successfully');
+            document.getElementById('initialButtons').style.display = 'none';
+            document.getElementById('captureBtn').style.display = 'block';
+            document.getElementById('stopCameraBtn').style.display = 'block';
+            useCamera = true;
+          })
+          .catch(err => {
+            console.error('❌ Camera error:', err);
+            console.error('Error name:', err.name);
+            console.error('Error message:', err.message);
+            
+            let errorMsg = '';
+            if (err.name === 'NotAllowedError') {
+              errorMsg = 'Camera permission denied. Please allow camera access in your browser settings.';
+            } else if (err.name === 'NotFoundError') {
+              errorMsg = 'No camera found. Please connect a camera device or upload an image.';
+            } else if (err.name === 'NotReadableError') {
+              errorMsg = 'Camera is already in use by another application.';
+            } else {
+              errorMsg = err.message;
+            }
+            
+            showUploadFallback(errorMsg);
+          });
+      }
+
+      function showUploadFallback(message) {
+        console.log('📁 Showing upload fallback:', message);
+        useCamera = false;
+        document.getElementById('startCameraBtn').style.display = 'none';
+        document.getElementById('uploadImageBtn').style.flex = '1';
+        document.getElementById('uploadImageBtn').style.width = '100%';
+        document.getElementById('captureBtn').style.display = 'none';
+        document.getElementById('stopCameraBtn').style.display = 'none';
+        document.getElementById('cameraVideo').style.display = 'none';
+        
+        // Show a message to the user
+        const infoDiv = document.querySelector('.info');
+        if (infoDiv) {
+          infoDiv.innerHTML = `<strong>⚠️ Camera Not Available:</strong> ${message}<br><br>Click "📁 Upload Image" to continue.`;
+          infoDiv.style.background = '#fff3cd';
+          infoDiv.style.borderLeft = '4px solid #ff9800';
+          infoDiv.style.color = '#856404';
+        }
+      }
+
+      function handleImageUpload(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+
+        // Validate file is an image
+        if (!file.type.startsWith('image/')) {
+          alert('Please select a valid image file.');
+          return;
+        }
+
+        // Initialize canvas and ctx if not already done
+        if (!canvas) {
+          canvas = document.getElementById('cameraCanvas');
+          ctx = canvas.getContext('2d');
+        }
+
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = document.getElementById('capturedImage');
+          img.src = e.target.result;
+          img.style.display = 'block';
+          img.style.width = '100%';
+          img.style.borderRadius = '8px';
+          img.style.marginBottom = '16px';
+          
+          // Convert to canvas for consistency with camera capture
+          const tempImg = new Image();
+          tempImg.onload = () => {
+            canvas.width = tempImg.width;
+            canvas.height = tempImg.height;
+            ctx.drawImage(tempImg, 0, 0);
+          };
+          tempImg.src = e.target.result;
+          
+          document.getElementById('initialButtons').style.display = 'none';
+          document.getElementById('analyzBtn').style.display = 'block';
+          document.getElementById('resetBtn').style.display = 'block';
+          
+          console.log('✅ Image uploaded and ready for analysis');
+        };
+        reader.readAsDataURL(file);
+      }
+
+      function capturePhoto() {
+        if (video.videoWidth === 0 || video.videoHeight === 0) {
+          alert('Camera not ready. Please wait a moment.');
+          return;
+        }
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        ctx.drawImage(video, 0, 0);
+        const img = document.getElementById('capturedImage');
+        img.src = canvas.toDataURL('image/jpeg', 0.9);
+        img.style.display = 'block';
+        img.style.width = '100%';
+        img.style.borderRadius = '8px';
+        img.style.marginBottom = '16px';
+        video.style.display = 'none';
+        document.getElementById('captureBtn').style.display = 'none';
+        document.getElementById('stopCameraBtn').style.display = 'none';
+        document.getElementById('analyzBtn').style.display = 'block';
+        document.getElementById('resetBtn').style.display = 'block';
+        stopCamera();
+      }
+
+      function stopCamera() {
+        if (stream) {
+          stream.getTracks().forEach(track => track.stop());
+          stream = null;
+        }
+        document.getElementById('cameraVideo').style.display = 'none';
+        document.getElementById('initialButtons').style.display = 'flex';
+        document.getElementById('captureBtn').style.display = 'none';
+        document.getElementById('stopCameraBtn').style.display = 'none';
+      }
+
+      function analyzePhoto() {
+        const resultContainer = document.getElementById('resultContainer');
+        resultContainer.style.display = 'block';
+        const resultContent = document.getElementById('resultContent');
+        resultContent.innerHTML = '<div class="loading"><div class="spinner"></div>Analyzing image...</div>';
+        
+        document.getElementById('analyzBtn').style.display = 'none';
+        document.getElementById('resetBtn').style.display = 'none';
+        
+        // Ensure canvas is initialized
+        if (!canvas) {
+          canvas = document.getElementById('cameraCanvas');
+          ctx = canvas.getContext('2d');
+        }
+        
+        // Get image data from canvas
+        canvas.toBlob(blob => {
+          const reader = new FileReader();
+          reader.onload = (e) => {
+            // Keep the full data URL with the data: prefix
+            const base64Image = e.target.result;
+            
+            console.log('📤 Sending image to backend, size:', base64Image.length);
+            
+            // Send to backend
+            fetch('http://localhost:8080/api/analyze', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ image: base64Image })
+            })
+            .then(res => res.json())
+            .then(data => {
+              console.log('✅ Backend response:', data);
+              
+              // Check if it's not a food image
+              if (data.not_food || data.error) {
+                let errorHtml = '';
+                if (data.not_food) {
+                  errorHtml = `
+                    <div style="text-align: center; padding: 20px;">
+                      <div style="font-size: 48px; margin-bottom: 16px;">🚫</div>
+                      <div style="color: #d32f2f; font-size: 18px; font-weight: 600; margin-bottom: 8px;">This is not a food image!</div>
+                      <div style="color: #666; font-size: 14px;">Detected: ${data.description || 'non-food item'}</div>
+                      <div style="color: #888; font-size: 13px; margin-top: 12px;">Please upload an image containing food items to get nutritional information.</div>
+                    </div>
+                  `;
+                } else {
+                  errorHtml = `<div style="color: #d32f2f; text-align: center; padding: 20px;">${data.error}</div>`;
+                }
+                resultContent.innerHTML = errorHtml;
+                document.getElementById('resetBtn').style.display = 'block';
+                return;
+              }
+              
+              let html = `<div style="color: #666; margin-bottom: 12px;">Total Nutrition:</div>`;
+              const total = data.total_nutrition;
+              html += `
+                <div class="result-item">
+                  <strong>Total</strong><br>
+                  Calories: ${Math.round(total.calories)} kcal | Protein: ${total.protein.toFixed(1)}g | Carbs: ${total.carbs.toFixed(1)}g | Fat: ${total.fat.toFixed(1)}g
+                </div>
+              `;
+              
+              html += `<div style="color: #666; margin-top: 16px; margin-bottom: 12px;">Detected Foods:</div>`;
+              for (const item of data.detected_foods) {
+                const n = item.nutrition;
+                html += `
+                  <div class="result-item">
+                    <strong>${item.food}</strong> (${(item.confidence * 100).toFixed(1)}% confident)<br>
+                    Calories: ${Math.round(n.calories)} kcal | Protein: ${n.protein.toFixed(1)}g | Carbs: ${n.carbs.toFixed(1)}g | Fat: ${n.fat.toFixed(1)}g
+                  </div>
+                `;
+              }
+              resultContent.innerHTML = html;
+              document.getElementById('resetBtn').style.display = 'block';
+            })
+            .catch(err => {
+              console.error('❌ Error:', err);
+              resultContent.innerHTML = `<div style="color: #d32f2f;">Error: ${err.message}<br>Make sure backend is running on port 8080</div>`;
+              document.getElementById('resetBtn').style.display = 'block';
+            });
+          };
+          reader.readAsDataURL(blob);
+        }, 'image/jpeg', 0.9);
+      }
+
+      function reset() {
+        document.getElementById('cameraVideo').style.display = 'none';
+        document.getElementById('capturedImage').style.display = 'none';
+        document.getElementById('resultContainer').style.display = 'none';
+        document.getElementById('analyzBtn').style.display = 'none';
+        document.getElementById('resetBtn').style.display = 'none';
+        
+        // Reset info message
+        const infoDiv = document.querySelector('.info');
+        if (infoDiv) {
+          infoDiv.innerHTML = '<strong>Demo Mode:</strong> Take a photo of food to analyze nutritional content.';
+          infoDiv.style.background = '#e8f5e9';
+          infoDiv.style.borderLeft = '4px solid #4caf50';
+          infoDiv.style.color = '#2e7d32';
+        }
+        
+        // Show both buttons side by side
+        document.getElementById('initialButtons').style.display = 'flex';
+        document.getElementById('startCameraBtn').style.display = 'block';
+        document.getElementById('uploadImageBtn').style.display = 'block';
+        
+        // Clear file input
+        document.getElementById('imageInput').value = '';
+        
+        if (stream) {
+          stream.getTracks().forEach(track => track.stop());
+          stream = null;
+        }
+      }
+    </script>
+  </body>
+</html>
